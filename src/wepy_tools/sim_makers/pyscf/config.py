@@ -106,6 +106,8 @@ class PySCFSimMakerConfig:
     use_scanner_caching: bool = True  # Cache scanners between cycles to speed up first step
     scanner_cache_capacity: int | None = None  # None resolves to n_walkers in __post_init__
     suppress_pyscf_output: bool = True  # Suppress PySCF gradient/velocity/position output
+    mapper: Literal["worker", "dask"] = "worker"  # The mapper to use for parallelization (use dask for multi-node jobs)
+    # mapper: Literal["worker", "task", "dask"]
 
     #
     # Output control

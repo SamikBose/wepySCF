@@ -1,0 +1,151 @@
+#!/bin/bash --login
+
+#############################################################
+#                        Usage Guide                        #
+#############################################################
+
+#   Put this file in the directory that contains wepy_dev/
+#
+#   Submit this job script:
+#       sbatch job_script.sb
+#
+#   Monitor your jobs:
+#       squeue -u <netid>
+#       squeue -lu <netid>  # Long format with more info
+#       watch squeue -lu <netid>  # Watch jobs in real-time
+#
+#   Cancel jobs:
+#       scancel <job_id>
+#       scancel --name <job_name>
+#       scancel -u <netid>  # Cancel all of your jobs
+
+#############################################################
+#          SBATCH: Job and Resource Specifications          #
+#############################################################
+
+########## SBATCH: Job Info ##########
+
+# Job name (appears in queue and reports)
+#SBATCH --job-name=gpu
+
+# Wall time limit - (how long the job will run at most)
+#SBATCH --time=0:30:00
+
+# Standard output and error to file (writes to the submission directory)
+# %x: job name, %j: job ID
+#SBATCH --output=%x-%j.slurm.out
+
+# Email notification for job state changes (optional)
+# #SBATCH --mail-user=emeottna@msu.edu
+# #SBATCH --mail-type=FAIL,BEGIN,END
+
+########## amd24 Node Hardware Overview (reference) ##########
+# https://docs.icer.msu.edu/Cluster_Resources/
+
+#############################################################
+#                                                           #
+#                 amd24 Node Specifications                 #
+#   CPU:                                                    #
+#       - AMD EPYC 9654 Processor (2.4 GHz, 3.7 GHz Boost)  #
+#       - 192 cores per node                                #
+#   Node memory (RAM):                                      #
+#       - 768 GB, 1.5 TB, or 2.3 TB per node                #
+#   Local storage:                                          #
+#       - 960 GB local disk size                            #
+#   GPU (optional, type depending on node):                 #
+#       - NVIDIA H200 with 141 GB GPU memory                #
+#       - NVIDIA L40S with 48 GB GPU memory                 #
+#                                                           #
+#############################################################
+
+########## SBATCH: Node Resources ##########
+
+# Number of nodes to allocate
+#SBATCH --nodes=1
+
+# Constrain job to amd24 nodes
+# #SBATCH --constraint=amd24
+
+########## SBATCH: CPU Resources ##########
+# https://docs.icer.msu.edu/Cluster_Resources/
+
+# Number of CPU cores per task
+#SBATCH --cpus-per-gpu=4
+
+# Total memory per CPU (GPUs have all memory available allocated by default)
+#SBATCH --mem=4GB
+
+########## SBATCH: GPU Resources ##########
+# https://docs.icer.msu.edu/GPU_resources/
+
+# Request GPU resources (optional type:amount)
+# #SBATCH --gpus=1
+# #SBATCH --gpus=h200:4
+# #SBATCH --gpus=h40s:4
+#SBATCH --gpus=v100s:4
+
+# Number of GPUs per node (random allocation if not specified)
+# #SBATCH --gpus-per-node=1
+
+#############################################################
+#                 Runtime Environment Setup                 #
+#############################################################
+
+# Reset modules and load required software
+# module purge
+# module load Miniforge3 OpenBLAS OpenMPI CUDA
+# ml load dask
+
+# Initialize and activate the conda environment
+# conda activate wepy-dev
+
+# Change to the directory from which the job was submitted
+# Submit the job from the directory in which you want it to run from
+cd "${SLURM_SUBMIT_DIR}"
+
+source ./load_wepy_gpu_dask.sh
+
+#############################################################
+#               Job Payload (Commands to Run)               #
+#############################################################
+
+# export WEPY_DEBUG_THREADS=1
+
+export OMP_NUM_THREADS=1
+# export OMP_NUM_THREADS=${SET_NUM_OMP_THREADS}
+
+# export CUDA_VISIBLE_DEVICES=0,1,2,3
+
+echo "Running with OMP_NUM_THREADS=${OMP_NUM_THREADS} and CUDA_VISIBLE_DEVICES=${CUDA_VISIBLE_DEVICES}"
+
+# nsys profile \
+#   -t cuda,nvtx,osrt,cublas,cusolver,cusparse,python-gil \
+#   --python-sampling=true \
+#   --cudabacktrace=all \
+#   --python-backtrace=cuda \
+#   -o report \
+#   python info/examples/PySCF/source/revo_pyscf.py
+
+# python wepy_dev/info/examples/PySCF/source/revo_pyscf_alanine_cpu.py
+# time python wepy_dev/info/examples/PySCF/source/revo_pyscf.py
+# perf stat python wepy_dev/info/examples/PySCF/source/revo_pyscf_alanine_cpu.py
+
+python info/examples/PySCF/sn2_testing.py
+
+#############################################################
+#                    Rename Output File                     #
+#############################################################
+
+# Rename output to include:
+# - Job name
+# - CPU cores per task
+# - Number of OpenMP threads
+# - Memory per node (GB)
+# - Job ID (needed to avoid overwriting if multiple jobs with same name/params)
+
+orig="${SLURM_JOB_NAME}-${SLURM_JOB_ID}.slurm.out"
+
+mem_gb=$((SLURM_MEM_PER_NODE / 1024))
+new="${SLURM_JOB_NAME}.${SLURM_NNODES}-nodes.${SLURM_CPUS_PER_TASK}-cores.${OMP_NUM_THREADS}-threads.${mem_gb}-GB.${SLURM_JOB_ID}.slurm.out"
+
+mv "$orig" "$new"

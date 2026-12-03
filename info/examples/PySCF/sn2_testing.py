@@ -37,10 +37,10 @@ if __name__ == "__main__":
         topology_file_path=str(Path(__file__).resolve().parent / "sn2_opt.pdb"),
         system_name="SN2_testing",
         # Simulation parameters
-        backend="GPU",
-        n_walkers=4,
-        n_cycles=5,
-        segment_length=1,
+        backend="cpU",
+        n_walkers=8,
+        n_cycles=50,
+        segment_length=10,
         # PySCF runner parameters
         basis="sto-3g",
         method="RHF",
@@ -66,9 +66,10 @@ if __name__ == "__main__":
         # Performance
         use_density_fitting=False,
         use_scanner_caching=True,
+        mapper="worker",
         # Output control
         write_h5=False,
-        write_dash=False,
+        write_dash=True,
         store_pickles=False,
         overwrite=False,
     )

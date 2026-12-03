@@ -194,7 +194,7 @@ class PySCFRunner(Runner):
         self.backend = backend.upper()
         self.method = method.upper()
         self.xc = xc
-        self.population_method = population_method
+        self.population_method = population_method.lower()
         self.dt = dt
         self.integrator_cls = integrator_cls
         self.integrator_kwargs = {} if integrator_kwargs is None else dict(integrator_kwargs)

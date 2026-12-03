@@ -284,9 +284,9 @@ class PySCFSimMaker:
 
         mol = self.build_mol(symbols, positions)
 
-        if config.initialization_mode == "normal_mode_ts":
+        if config.initialization_mode.lower() == "normal_mode_ts":
             initial_phase_points = self._init_normal_mode_ts_walkers(symbols, positions)
-        elif config.initialization_mode == "cartesian_mb":
+        elif config.initialization_mode.lower() == "cartesian_mb":
             initial_phase_points = self._init_cartesian_mb_walkers(mol, positions)
         else:
             # Defensive: PySCFSimMakerConfig.__post_init__ already validates this
@@ -432,9 +432,11 @@ class PySCFSimMaker:
     # Apparatus construction
     #
 
-    def make_runner_factory(self):
+    def _make_runner_or_factory(
+        self, cls: type[PySCFRunner] | type[PySCFRunnerFactory]
+    ) -> PySCFRunner | PySCFRunnerFactory:
         config = self.config
-        return PySCFRunnerFactory(
+        return cls(
             backend=config.backend,
             method=config.method,
             xc=config.xc,
@@ -450,23 +452,11 @@ class PySCFSimMaker:
             scanner_cache_capacity=config.scanner_cache_capacity,
         )
 
-    # def make_runner(self):
-    #     config = self.config
-    #     return PySCFRunner(
-    #         backend=config.backend,
-    #         method=config.method,
-    #         xc=config.xc,
-    #         population_method=config.population_method,
-    #         dt=config.dt,
-    #         integrator_cls=config.integrator_cls,
-    #         integrator_kwargs=config.integrator_kwargs,
-    #         integrator_temperature_kelvin=config.temperature_kelvin,
-    #         density_grid_shape=config.density_grid_shape,
-    #         use_density_fitting=config.use_density_fitting,
-    #         auxbasis=config.auxbasis,
-    #         use_scanner_caching=config.use_scanner_caching,
-    #         scanner_cache_capacity=config.scanner_cache_capacity,
-    #     )
+    def make_runner(self) -> PySCFRunner:
+        return self._make_runner_or_factory(PySCFRunner)
+
+    def make_runner_factory(self) -> PySCFRunnerFactory:
+        return self._make_runner_or_factory(PySCFRunnerFactory)
 
     def make_resampler(self, init_state):
         config = self.config
@@ -510,10 +500,10 @@ class PySCFSimMaker:
             f"Unknown boundary_conditions_parameters.bc_type: {boundary_conditions_parameters.bc_type}",
         )
 
-    def make_apparatus(self, walkers, source_walkers, runner_factory):
-        """Return (runner, resampler, boundary_conditions)."""
-        # runner = self.make_runner()
-        runner = runner_factory()  # Local runner for Manager and reporters
+    def make_apparatus(self, walkers, source_walkers, runner_factory: PySCFRunnerFactory = None):
+        """Returns (runner, resampler, boundary_conditions)."""
+        runner = self.make_runner() if runner_factory is None else runner_factory()
+
         resampler = self.make_resampler(walkers[0].state)
         boundary_conditions = self.make_bc(walkers, source_walkers)
 
@@ -523,50 +513,51 @@ class PySCFSimMaker:
     # Work mapper
     #
 
-    # def _make_cpu_mapper(self):
-    #     return PySCFCPUWorkerMapper(num_workers=self.config.n_walkers)
+    def _make_cpu_mapper(self):
+        return PySCFCPUWorkerMapper(num_workers=self.config.n_walkers)
 
-    # def _resolve_gpu_device_ids(self):
-    #     config = self.config
+    def _resolve_gpu_device_ids(self):
+        config = self.config
 
-    #     cuda_visible_devices = config._cuda_visible_devices_env_var
-    #     if cuda_visible_devices == "":
-    #         raise RuntimeError("No GPUs available: CUDA_VISIBLE_DEVICES is not set or empty.")
+        cuda_visible_devices = config._cuda_visible_devices_env_var  # TODO: Don't make private since we using it?
+        if cuda_visible_devices == "":
+            raise RuntimeError("No GPUs available: CUDA_VISIBLE_DEVICES is not set or empty.")
 
-    #     available_ids = [int(x) for x in cuda_visible_devices.split(",")]
-    #     num_available = config._num_gpus_visible
-    #     print(f"Found {num_available} available devices.")
+        available_ids = [int(x) for x in cuda_visible_devices.split(",")]
+        num_available = config._num_gpus_visible
+        print(f"Found {num_available} available devices.")
 
-    #     # Round-robin assign workers to GPUs
-    #     return [available_ids[i % num_available] for i in range(config.n_walkers)]
+        # Round-robin assign workers to GPUs
+        return [available_ids[i % num_available] for i in range(config.n_walkers)]
 
-    # def _make_gpu_mapper(self):
-    #     if importlib.util.find_spec("cupy") is None:
-    #         raise SystemExit(
-    #             "GPU backend requested but CuPy is not installed. "
-    #             "Install a CUDA-matched CuPy package (e.g. cupy-cuda12x) "
-    #             "or rerun with CPU.",
-    #         )
+    def _make_gpu_mapper(self):
+        if importlib.util.find_spec("cupy") is None:
+            raise SystemExit(
+                "GPU backend requested but CuPy is not installed. "
+                "Install a CUDA-matched CuPy package (e.g. cupy-cuda12x) "
+                "or rerun with CPU.",
+            )
 
-    #     device_ids = self._resolve_gpu_device_ids()
+        device_ids = self._resolve_gpu_device_ids()
 
-    #     return PySCFGPUWorkerMapper(num_workers=self.config.n_walkers, platform="CUDA", device_ids=device_ids)
+        return PySCFGPUWorkerMapper(num_workers=self.config.n_walkers, platform="CUDA", device_ids=device_ids)
 
-    # def make_work_mapper(self):
-    #     config = self.config
+    def make_worker_mapper(self):
+        """Make backend-specific worker mapper, reading the OpenMP and CUDA environment variables."""
+        backend = self.config.backend.upper()
 
-    #     if config.backend == "CPU":
-    #         return self._make_cpu_mapper()
-    #     if config.backend == "GPU":
-    #         return self._make_gpu_mapper()
+        if backend == "CPU":
+            return self._make_cpu_mapper()
+        if backend == "GPU":
+            return self._make_gpu_mapper()
 
-    #     raise ValueError(f"Unknown backend: {config.backend}")
+        raise ValueError(f"Unknown backend: {backend}")
 
-    def make_work_mapper(self, runner_factory, dask_address, n_tasks):
+    def make_dask_mapper(self, runner_factory, dask_address, n_tasks):
+        """Make a dask mapper for the simulation, using the provided runner factory and dask address."""
         mapper = DaskMapper(
             runner_factory=runner_factory,
             address=dask_address,
-            # scheduler_file="scheduler.json",
             num_workers=n_tasks,
         )
         mapper.init(num_workers=n_tasks)
@@ -608,10 +599,8 @@ class PySCFSimMaker:
         )
 
     def _make_dashboard_reporter(self, output_directory, output_mode, runner):
-        config = self.config
-
         return DashboardReporter(
-            file_path=config.get_dash_path(output_directory),
+            file_path=self.config.get_dash_path(output_directory),
             mode=output_mode,
             runner_dash=PySCFRunnerDashboardSection(runner),
         )
@@ -645,7 +634,7 @@ class PySCFSimMaker:
     # Sim manager assembly
     #
 
-    def make_sim_manager(self, dask_address, n_tasks, sub_step=None, from_branch=None):
+    def make_sim_manager(self, sub_step=None, from_branch=None, dask_address=None, n_tasks=None):
         config = self.config
 
         mdj_top, symbols, positions = self.parse_topology()
@@ -661,9 +650,14 @@ class PySCFSimMaker:
         if not osp.exists(output_directory) and (config.write_h5 or config.write_dash or config.store_pickles):
             os.makedirs(output_directory)
 
-        runner_factory = self.make_runner_factory()
-        mapper = self.make_work_mapper(runner_factory, dask_address, n_tasks)
-        runner, resampler, boundary_conditions = self.make_apparatus(walkers, source_walkers, runner_factory)
+        if dask_address is None:  # Use worker mapper
+            mapper = self.make_worker_mapper()
+            runner, resampler, boundary_conditions = self.make_apparatus(walkers, source_walkers)
+        else:  # Use dask mapper
+            runner_factory = self.make_runner_factory()
+            mapper = self.make_dask_mapper(runner_factory, dask_address, n_tasks)
+            runner, resampler, boundary_conditions = self.make_apparatus(walkers, source_walkers, runner_factory)
+
         json_top = mdtraj_to_json_topology(mdj_top)
 
         reporters = self.make_reporters(output_directory, runner, resampler, boundary_conditions, json_top, start_cycle)
@@ -683,26 +677,36 @@ class PySCFSimMaker:
     # Top-level entry point
     #
 
+    def _run_simulation(self, sim_manager):
+        config = self.config
+
+        start_time = perf_counter()
+        end_walkers, _ = sim_manager.run_simulation(
+            n_cycles=config.n_cycles,
+            segment_lengths=config.segment_length,
+        )
+        total_time = perf_counter() - start_time
+
+        return end_walkers, total_time
+
     def run(self, sub_step=None, from_branch=None):
         config = self.config
 
-        rendezvous_path = os.environ.get("SLURM_SUBMIT_DIR", ".")
-
-        end_walkers = None
-        with slurm_dask_cluster(rendezvous_path) as (dask_address, n_tasks):
-            sim_manager = self.make_sim_manager(
-                dask_address=dask_address,
-                n_tasks=n_tasks,
-                sub_step=sub_step,
-                from_branch=from_branch,
-            )
-
-            start_time = perf_counter()
-            end_walkers, _ = sim_manager.run_simulation(
-                n_cycles=config.n_cycles,
-                segment_lengths=config.segment_length,
-            )
-            total_time = perf_counter() - start_time
+        if config.mapper.lower() == "worker":
+            sim_manager = self.make_sim_manager(sub_step=sub_step, from_branch=from_branch)
+            end_walkers, total_time = self._run_simulation(sim_manager)
+        elif config.mapper.lower() == "dask":
+            rendezvous_path = os.environ.get("SLURM_SUBMIT_DIR", ".")
+            with slurm_dask_cluster(rendezvous_path) as (dask_address, n_tasks):
+                sim_manager = self.make_sim_manager(
+                    sub_step=sub_step,
+                    from_branch=from_branch,
+                    dask_address=dask_address,
+                    n_tasks=n_tasks,
+                )
+                end_walkers, total_time = self._run_simulation(sim_manager)
+        else:
+            raise ValueError(f"Unknown mapper: {config.mapper}")
 
         print(
             f"\nCompleted REVO/PySCF {config.backend.upper()} run in {total_time:.3f} sec "
@@ -717,9 +721,9 @@ class PySCFSimMaker:
             + (f"/{config.xc}, " if config.xc is not None else ", ")
             + f"Integrator: {config._integrator_name}",  # noqa: SLF001
         )
-        if config.backend == "CPU":
+        if config.backend.upper() == "CPU":
             print(f"CPU workers: {config.n_walkers}, OpenMP threads: {config._omp_threads_env_var}")  # noqa: SLF001
-        elif config.backend == "GPU":
+        elif config.backend.upper() == "GPU":
             print(f"GPUs: {config._num_gpus_visible}, CUDA devices: [{config._cuda_visible_devices_env_var}]")  # noqa: SLF001
 
         temperatures = [walker.state.get("temperature").item() for walker in end_walkers]

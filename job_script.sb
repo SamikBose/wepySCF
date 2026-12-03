@@ -1,0 +1,105 @@
+#!/bin/bash --login
+
+#############################################################
+#                        Usage Guide                        #
+#############################################################
+
+#   Put this file in the directory that contains wepy_dev/
+#
+#   Submit this job script:
+#       sbatch job_script.sb
+#
+#   Monitor your jobs:
+#       squeue -u <netid>
+#       squeue -lu <netid>  # Long format with more info
+#       watch squeue -lu <netid>  # Watch jobs in real-time
+#
+#   Cancel jobs:
+#       scancel <job_id>
+#       scancel --name <job_name>
+#       scancel -u <netid>  # Cancel all of your jobs
+
+#############################################################
+#          SBATCH: Job and Resource Specifications          #
+#############################################################
+
+########## SBATCH: Job Info ##########
+
+# Job name (appears in queue and reports)
+#SBATCH --job-name=dask-gpu
+
+# Wall time limit - (how long the job will run at most)
+#SBATCH --time=00:30:00
+
+# Standard output and error to file (writes to the submission directory)
+# %x: job name, %j: job ID
+#SBATCH --output=%x-%j.slurm.out
+
+# Email notification for job state changes (optional)
+# #SBATCH --mail-user=emeottna@msu.edu
+# #SBATCH --mail-type=FAIL,BEGIN,END
+
+########## SBATCH: Node Resources ##########
+
+# Number of nodes to allocate
+#SBATCH --nodes=2
+
+########## SBATCH: CPU Resources ##########
+# https://docs.icer.msu.edu/Cluster_Resources/
+
+# Number of CPU cores per task
+#SBATCH --cpus-per-gpu=4
+
+# Total memory per CPU core (GPUs have all memory available allocated by default)
+#SBATCH --mem-per-cpu=2GB
+# ~0.75 per CPU
+
+########## SBATCH: GPU Resources ##########
+# https://docs.icer.msu.edu/GPU_resources/
+
+# Request GPU resources (optional type:amount)
+# #SBATCH --gpus=v100:4
+# export CUDA_VISIBLE_DEVICES=0,1,2,3
+
+# Number of GPUs per node (random allocation if not specified)
+#SBATCH --gpus-per-node=2
+
+#############################################################
+#                 Runtime Environment Setup                 #
+#############################################################
+
+# Reset modules and load required software
+# Initialize and activate the conda environment
+source ~/load_wepy_env.sh
+
+# Change to the directory from which the job was submitted
+# Submit the job from the directory in which you want it to run from
+cd "${SLURM_SUBMIT_DIR}"
+
+#############################################################
+#               Job Payload (Commands to Run)               #
+#############################################################
+
+export OMP_NUM_THREADS=1
+
+echo "Running with OMP_NUM_THREADS=${OMP_NUM_THREADS} and CUDA_VISIBLE_DEVICES=${CUDA_VISIBLE_DEVICES}"
+
+python info/examples/PySCF/sn2_testing.py
+
+#############################################################
+#                    Rename Output File                     #
+#############################################################
+
+# Rename output to include:
+# - Job name
+# - CPU cores per task
+# - Number of OpenMP threads
+# - Memory per node (GB)
+# - Job ID (needed to avoid overwriting if multiple jobs with same name/params)
+
+orig="${SLURM_JOB_NAME}-${SLURM_JOB_ID}.slurm.out"
+
+mem_gb=$((SLURM_MEM_PER_NODE / 1024))
+new="${SLURM_JOB_NAME}.${SLURM_NNODES}-nodes.${SLURM_CPUS_PER_TASK}-cores.${OMP_NUM_THREADS}-threads.${mem_gb}-GB.${SLURM_JOB_ID}.slurm.out"
+
+mv "$orig" "$new"
