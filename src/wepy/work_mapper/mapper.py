@@ -714,8 +714,12 @@ class WorkerMapper(ABCWorkerMapper):
         # save the task run times, so they can be accessed if desired,
         # after clearing the task times from the last mapping
 
-        # DEBUG: removing this because it should be set on init()
-        # self._worker_segment_times = {i : [] for i in range(self.num_workers)}
+        # NOTE: this must be reset every map() call (i.e. every cycle)
+        # since init() only runs once at the start of the simulation.
+        # Without this the segment times accumulate over the whole run
+        # and the reporter will report every previous cycle's times
+        # with the current cycle_idx.
+        self._worker_segment_times = {i: [] for i in range(self.num_workers)}
 
         for _task_idx, worker_idx, task_time, _result in results:
             self._worker_segment_times[worker_idx].append(task_time)
